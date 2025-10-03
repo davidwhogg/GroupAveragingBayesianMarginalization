@@ -2,6 +2,9 @@
 \usepackage[letterpaper]{geometry}
 \usepackage{setspace}
 \usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{hyperref}
+
 
 % text layout issues
 \setlength{\textwidth}{5.25in}
@@ -20,7 +23,7 @@
 \title{\bfseries%
 Group averaging and statistical marginalization:
 Is there a connection?}
-\author{Hogg for Villar}
+\author{Hogg \& Clark for Villar}
 \date{August 2025}
 
 \begin{document}
@@ -60,5 +63,89 @@ Also in practice this kind of marginalization is useful and works well.
 Now let's get more specific.
 The world generates a true label $\tilde{y}$ from features $x$ in such a way that it is \emph{invariant} to some latent angle or set of latent angles $\alpha$.
 This \ldots
+
+\paragraph{Can we run this in practice?}
+Well... Running the marginalization is quite expensive. This is because we usually can't integrate it directly, so we usually MCMC it:
+\begin{align}
+	\int p(y | \theta, \alpha) p(\alpha) d\alpha & = \mathbb E_{\alpha \sim p(\alpha)}[p(y|\theta, \alpha)] \\
+	& \approx \frac{1}{N} \sum_{i=1}^N p(y|\theta, \alpha_i)
+\end{align}
+So if we were doing this inference on an incredibly large dataset (for example, all of the Gaia data), you're out of luck (in that particular example, you'll burn 20\% of Flatiron's yearly compute budget). 
+
+After looking at the equation above for sometime, you might ask, "What if I knew the `right' set of $\{\alpha_i\}_i$, that me closest to the `best' answer?" You can think of the discrete set $\{\alpha_i\}_i$ as a measure corresponding to a discrete distribution. And the measurement of best can be what recovers the $k$'th moments of a sufficient statistic. After some googling, you realize this is the study of...
+
+\paragraph{$k$-Designs}
+Let's start with a heuristic definition, and then talk about real examples. Consider a function $f_k$ which is a polynomial to the power $k$. We say probability distribution $\nu$ forms a \textbf{$k$-design} with respect to the target distribution $\mu$ if
+\begin{align}
+	\mathbb E_{x \sim \nu}[f_k(x)] = \mathbb E_{x \sim \mu}[f_k(x)]
+\end{align}
+So a couple comments:
+\begin{itemize}
+	\item A natural interpretation is the $k$-design preserves the $k$'th moment.
+	\item Say $\mu$ is a continuous distribution, $\nu$ need not be continuous, it can be discrete! This means instead of sampling, we can evaluate the function on a finite set of points-- very computationally quick! 
+	\item $\nu$ need not be unique.
+\end{itemize}
+You can see finding $k$-designs saves us time \& has an implicit bound on how we diverge in our sufficient statistic. In this statistics context, it seems that we'll only need a $2$-design.
+\\
+\\
+\emph{Example (Spherical Designs \cite{colbourn2006handbook, delsarte1977spherical}):} Let $p_k : \mathcal S(\mathbb R^d) \to \mathbb R$ be a polynomial in $d$ variables, with all terms homogenous in degree at most $k$. A set $X = \{x : x \in \mathcal S(\mathbb R^d)\}$ is a spherical $k$-design if 
+\begin{align}
+	\frac{1}{|X|} \sum_{x \in X}p_k(x) = \int_{\mathcal S(\mathbb R^d)} p_k(u) d\mu(u)
+\end{align} holds for all possible $p_t$, where $d\mu$ is the uniform, normalized spherical measure. A spherical $k$-design is also a $k'$-design for all $k' < k$. These designs are very pretty because the elements of their event space are vertices the certain platonic solids (for example: the regular ($k$ + 1)-gon in $\mathcal S^2$ is a spherical $k$-design).
+\\
+\\
+\emph{Example (Toric Design \cite{Iosue2024projectivetoric}):} A toric $k$-design is a measure space $(X \subset T^n, \Sigma, \nu)$ such that
+\begin{align}
+	\int_X \exp\left( i \sum_{j=1}^n \alpha_j \phi_j \right) d\nu(\phi) = \int_{T^n} \exp \left( i \sum_{j=1}^n \alpha_j \phi_j\right) d\mu_n (\phi)
+\end{align}
+for all $\alpha \in \mathbb Z^n$ satisfying $\sum_{j=1}^n |\alpha_j| \leq t$.
+
+
+\paragraph{Finding $k$-Designs}
+\begin{itemize}
+	\item Dries: you can find them via optimal control (it's not easy but that is an algorithmic way of finding them).
+	\item  Clark: This reminds me of rejection sampling (like construct a set $A = \{\alpha_i\}_i$, and ask which element $\alpha \in A$ should I s.t. the error of your sufficient statistics changes the least, do this over a training dataset and test set.).
+\end{itemize}
+
+\section{Problem Statement}
+\subsection{Radial Velocity Data in Binary System}
+Consider a binary system. We can make $N_{obs}$ observations of the radial velocity $\mathcal D  = \{v_t\}_{t=1}^{N_{obs}}$ (this is the planet's velocity going towards/away from us). The theoretical velocity $v(t ; \theta)$ is non-linear in parameters $\theta = \{P, e, \omega, \phi_0, s\}$ (corresponding to the period of the orbit, the eccentricity, pericenter phase \& argument, and jitter of  the uncertainties). 
+
+If we assume the uncertainties in measurement are distributed according to a Gaussian, we get the likelihood:
+\begin{align}
+	\log p(\mathcal D | \theta)  = - \frac{1}{2} \sum_{i=1}^{N_{obs}} \frac{(v_t - v(t_i; \theta))^2}{\sigma_i^2} +  \text{constant}
+\end{align}
+In this problem we are interested in the Bayesian question, what is posterior $p(\theta | \mathcal D)$? The state of the art method for sampling this posterior relies on rejection sampling \cite{Price_Whelan_2017}. This method cost exponentially more compute in the number of parameters $|\theta|$, so if we were to get rid of any parameters, that'd be super useful! 
+
+Here's where the $k$-design / group averaging comes in... The $\omega,\phi_0$ are of interest to us because (1) it's standard \cite{Price_Whelan_2017} to give them the prior $\text{Uniform}(0, 2\pi)$ and (2) they live on $\mathbb T^1 \times \mathbb T^1$ (2-torus). Meaning, if you marginalize these parameters out, you're actually doing group averaging, meaning we should apply our thinking about $k$-designs! 
+\\
+\\
+Here is the new proposed procedure:
+\begin{enumerate}
+	\item Construct a marginalized likelihood by integrating out $\omega, \phi_0$
+	\begin{align}
+		p(\mathcal D | P, e, s) & = \int p(\mathcal D| P, e, \omega, \phi_0, s)  p(\omega) p(\phi_0) ~d\omega ~ d\phi_0\\
+		& = \int_{\mathbb T^1 \times \mathbb T^1} p(\mathcal D| P, e, \omega, \phi_0, s) d\mu_H(\omega, \phi_0) & \text{Equivalent to group average}\\
+		& = \mathbb E_{(\omega, \phi_0) \sim \mu_H} [ p(\mathcal D| P, e, \omega, \phi_0, s)]\\
+		& = \mathbb E_{(\omega, \phi_0) \sim \nu} [ p(\mathcal D| P, e, \omega, \phi_0, s)] & \nu \text{ is the ``appropriate'' $k$ design}\\
+		& = \frac{1}{NM} \sum_{i=1}^N \sum_{j=1}^M  p(\mathcal D | P, e, \omega, \phi_0, s) 
+	\end{align}
+	\item Sample the resulting posterior
+	\begin{align}
+		p(P, e, s| \mathcal D) \propto p(\mathcal D | P, e, s) p(P) p(e) p(s)
+	\end{align}
+	 using the rejection sampling procedure proposed in \cite{Price_Whelan_2017}. 
+\end{enumerate} 
+The research questions are:
+\begin{enumerate}
+	\item Traditional toric designs talk about $\mathbb E_{\phi}[e^{i \sum_j \alpha_j \phi_j}]$. In our problem, our minimal problem is a Gaussian $\mathbb E_{\phi}[e^{-(v_t - v(t;\phi))^2}]$ and the mean is nonlinear in $\phi$. So we can't rely on results from traditional toric deigns.... So do $k$-designs even exists for our setup problem?
+	\item After proving existence (or if we even want to do that), we need to find measures which work on different examples of radial velocity data. So how can we find $\nu$? (maybe optimal control theory, or something else)
+\end{enumerate}
+
+
+% References
+\newpage
+\bibliographystyle{plain}
+\bibliography{refs}
 
 \end{document}
